@@ -1,6 +1,6 @@
 # Friends Prototype: Plan and Milestones
 
-> Version 0.3, December 2026 (v0.2: test setup on a single PC plus test server blossom, UI stack decided (Tauri 2 + Svelte), decisions 2 and 7 confirmed; v0.3: M0 spike done with a go for rustic_core, see [spike-results.md](spike-results.md); Android left out for now). Builds on [threat-model.md](threat-model.md), [evaluation-core.md](evaluation-core.md), [architecture-risks.md](architecture-risks.md) (v0.2) and [architecture-desktop.md](architecture-desktop.md).
+> Version 0.3, December 2026 (v0.2: test setup on a single PC plus test server blossom, UI stack decided (Tauri 2 + Svelte), decisions 2 and 7 confirmed; v0.3: M0 spike done with a go for rustic_core, see [spike-results.md](spike-results.md); Android left out for now; v0.4: M1 specs drafted, rustic_core wrapped behind our own interfaces). Builds on [threat-model.md](threat-model.md), [evaluation-core.md](evaluation-core.md), [architecture-risks.md](architecture-risks.md) (v0.2) and [architecture-desktop.md](architecture-desktop.md).
 
 ## TL;DR
 
@@ -89,7 +89,7 @@ Available hardware today: one Windows PC (Mithra) and two Android devices. The p
 - **Placement.** Pure, tested function: at most 2 shards per node for 4-of-8 on 4 nodes; tier-aware signature already (all nodes are tier "Friends" for now).
 - **Catalog.** Which shard is on which node id, plus the BLAKE3/bao root per shard. Encrypted with the **repair/verify key** (K2), not the content key, and stored as a replicated object.
 - **Signed references (D4).** Catalog pointer and snapshot head: signed by the device key, monotonic counter, client remembers the highest counter seen and rejects rollbacks.
-- **Keys (K1, K3).** Random library master key, wrapped for the device key (X25519). Account root key wraps the library keys (assumes decision 7). Recovery kit = account root key as recovery code + format version, **no node list**. Discovery via a locator derived from the key that nodes index.
+- **Keys (K1, K3).** Random library master key, wrapped for the device key (hybrid X-Wing: X25519 + ML-KEM-768, decided 2026-12-04). Account root key wraps the library keys (assumes decision 7). Recovery kit = account root key as 24-word recovery code, **no node list**; optional for private, required for company accounts (key-hierarchy.md §8.4). Discovery via a locator derived from the key that nodes index.
 - **Resumable API (D8).** Every upload step idempotent, progress persisted in a local SQLite state file. Not needed for Windows, but cheap now and required for Android later.
 
 ### 3.2 graviton-node
@@ -183,6 +183,7 @@ Each milestone ends with something runnable and a short demo note in the reposit
 - `docs/protocol-shards.md`: shard header (D2), object ids, stripe layout, node protocol with handshake and versioning (D5), node ids (D9), challenge format, tombstones.
 - `docs/key-hierarchy.md`: library key, device wrapping, account root key, repair/verify capability, write capability, recovery kit and locator (K1–K4).
 - **Exit:** Michael has reviewed both; prototype code starts only after that. These are the irreversible parts.
+- **Drafted 2026-12-04:** [protocol-shards.md](protocol-shards.md), [key-hierarchy.md](key-hierarchy.md), plus [core-layers.md](core-layers.md) (the boundary around rustic_core: `BackupEngine` above, `ObjectStore` below; decided 2026-12-04: no rewrite from scratch, rustic_core stays swappable) and [data-path.md](data-path.md) (step-by-step walkthrough of backup and restore through rustic_core and our layers).
 
 ### M2 Core and node, local (2–3 weeks)
 
@@ -246,7 +247,7 @@ Each milestone ends with something runnable and a short demo note in the reposit
 | 4 | Files on demand: Windows + Android first | **None** for the prototype; affects stripe size choices in M1. |
 | 5 | Hot replica on Cloud | **None** for the prototype. |
 | 6 | No cross-tier credits in v1 | **None.** The node protocol carries no credit semantics either way. |
-| 7 | Mandatory recovery code, account keyring, org recovery key (**confirmed**) | **High.** The recovery kit and account root key are part of M1 and demo step 5. |
+| 7 | Account keyring, org recovery key (**confirmed**); recovery code mandatory only for company accounts, optional for private ones (changed 2026-12-04) | **High.** The recovery kit and account root key are part of M1 and demo step 5. |
 
 ## 8. Risks for the prototype itself
 
