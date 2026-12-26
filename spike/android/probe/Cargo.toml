@@ -1,0 +1,52 @@
+[package]
+name = "graviton-probe"
+version = "0.0.0"
+edition = "2024"
+publish = false
+license = "AGPL-3.0-only"
+description = "Android feasibility spike: the planned client stack in one library (throwaway code)"
+
+# Standalone, not part of a workspace.
+[workspace]
+
+[lib]
+name = "graviton_probe"
+
+[[bin]]
+name = "probe"
+path = "src/main.rs"
+
+[dependencies]
+# engine
+rustic_core = "=0.14.0"
+bytes = "1"
+# distribution layer
+reed-solomon-simd = "3"
+blake3 = "1"
+bao-tree = { version = "0.17", default-features = false, features = ["validate", "fs"] }
+rusqlite = { version = "0.40", features = ["bundled"] }
+# keys
+ed25519-dalek = "3"
+x-wing = { version = "0.1", features = ["getrandom"] }
+chacha20poly1305 = "0.10"
+# transport
+iroh = "1.7"
+tokio = { version = "1", features = ["rt-multi-thread", "time"] }
+# bindings
+uniffi = "0.33"
+anyhow = "1"
+serde_json = "1"
+thiserror = "2"
+
+[profile.release]
+debug = false
+strip = true
+
+[features]
+# Builds the uniffi-bindgen helper binary (host only)
+bindgen = ["uniffi/cli"]
+
+[[bin]]
+name = "uniffi-bindgen"
+path = "src/bindgen.rs"
+required-features = ["bindgen"]

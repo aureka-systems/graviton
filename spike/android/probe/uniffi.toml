@@ -1,0 +1,4 @@
+[bindings.kotlin]
+package_name = "space.aureka.graviton.probe"
+# The probe is linked into the Tauri library, so there is one .so per app.
+cdylib_name = "graviton_android_lib"

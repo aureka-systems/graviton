@@ -1,0 +1,23 @@
+[package]
+name = "graviton-android"
+version = "0.0.0"
+edition = "2024"
+publish = false
+license = "AGPL-3.0-only"
+
+[workspace]
+
+[lib]
+name = "graviton_android_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+graviton-probe = { path = "../../probe" }
+
+[profile.release]
+debug = false
+strip = true
