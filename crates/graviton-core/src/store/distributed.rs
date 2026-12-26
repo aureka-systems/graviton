@@ -181,6 +181,7 @@ impl DistributedStore {
             },
             max_per_tier: None,
         };
+        let required = self.level.required(meta.class, meta.k, meta.n);
         let mut slots: Vec<Option<(PublicKey, Tier)>> = vec![None; files.len()];
         let mut failed: HashSet<PublicKey> = HashSet::new();
 
@@ -197,6 +198,11 @@ impl DistributedStore {
                 .collect();
             let before = slots.clone();
             place(&meta.object, files[0].len() as u64, &candidates, limits, &mut slots);
+            let possible = slots.iter().flatten().count();
+            if possible < required {
+                // Do not send what cannot be completed.
+                return Err(Error::NotEnoughNodes { stored: possible, required });
+            }
 
             let results: Vec<_> = std::thread::scope(|s| {
                 let threads: Vec<_> = slots
@@ -220,6 +226,9 @@ impl DistributedStore {
                 break;
             }
             for (i, node, result) in results {
+                if result.is_ok() {
+                    self.ctx.count_traffic(&node, files[i].len() as u64, 0);
+                }
                 if let Err(e) = self.ctx.note(&node, result) {
                     log::warn!("shard {i} of {:?} not stored on {node:?}: {e}", meta.object);
                     failed.insert(node);
@@ -235,7 +244,6 @@ impl DistributedStore {
                 s.map(|(node, _)| Stored { index: i as u16, node, root: roots[i] })
             })
             .collect();
-        let required = self.level.required(meta.class, meta.k, meta.n);
         if stored.len() < required {
             return Err(Error::NotEnoughNodes { stored: stored.len(), required });
         }
@@ -364,6 +372,9 @@ impl DistributedStore {
             &p.root,
             head + body.start..head + body.end,
         );
+        if let Ok(bytes) = &result {
+            self.ctx.count_traffic(&p.node, 0, bytes.len() as u64);
+        }
         self.ctx
             .note(&p.node, result)
             .inspect_err(|e| {

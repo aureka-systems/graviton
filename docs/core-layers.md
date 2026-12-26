@@ -1,6 +1,6 @@
 # Core Layers and the rustic_core Boundary
 
-> Version 0.1, December 2026. M1 spec, part of [prototype-plan.md](prototype-plan.md). Builds on [spike-results.md](spike-results.md) and rules D1–D9 and K1–K4 in [architecture-risks.md](architecture-risks.md). Companion specs: [data-path.md](data-path.md) (step-by-step walkthrough), [protocol-shards.md](protocol-shards.md), [key-hierarchy.md](key-hierarchy.md).
+> Version 0.2, December 2026 (v0.2: interfaces as built in M2, §7). M1 spec, part of [prototype-plan.md](prototype-plan.md). Builds on [spike-results.md](spike-results.md) and rules D1–D9 and K1–K4 in [architecture-risks.md](architecture-risks.md). Companion specs: [data-path.md](data-path.md) (step-by-step walkthrough), [protocol-shards.md](protocol-shards.md), [key-hierarchy.md](key-hierarchy.md).
 
 ## TL;DR
 
@@ -51,43 +51,56 @@ What the rest of Graviton may ask of a backup core. Everything is expressed in o
 /// A content-addressed backup core. Today: rustic_core. Tomorrow: anything
 /// that can store snapshots of trees as opaque files in an ObjectStore.
 pub trait BackupEngine: Send + Sync {
-    /// Create a new engine repository inside `store`, protected for stock tools
-    /// by the escape-hatch password (key-hierarchy.md §4). Returns the engine
-    /// secret that the key hierarchy must store (for rustic: the random 64-byte
-    /// restic master key).
-    fn init(store: Arc<dyn ObjectStore>, escape_hatch: &EscapeHatchPassword,
-            opts: &InitOptions) -> Result<(Self, EngineSecret)> where Self: Sized;
-
-    /// Open an existing repository with the engine secret (no password,
-    /// no scrypt on the normal path; spike finding 5).
-    fn open(store: Arc<dyn ObjectStore>, secret: EngineSecret) -> Result<Self>
-        where Self: Sized;
-
-    /// Back up `sources`. `parent` lets the engine skip unchanged files.
-    /// Returns the anchor of the new commit (engine snapshot id + root tree).
-    fn backup(&self, sources: &[SourcePath], parent: Option<&SnapshotRef>,
-              opts: &BackupOptions, progress: &dyn Progress) -> Result<SnapshotRef>;
+    /// Files unchanged since the newest snapshot of the same source and host
+    /// are not read again. The engine finds that snapshot itself.
+    fn backup(&self, source: &BackupSource, options: &BackupOptions,
+              progress: &Arc<dyn Progress>) -> Result<SnapshotInfo>;
 
     fn snapshots(&self) -> Result<Vec<SnapshotInfo>>;
 
-    /// Browse a snapshot without restoring it (tray app "Restore" tab,
-    /// local metadata cache).
-    fn list_dir(&self, snap: &SnapshotRef, path: &RepoPath) -> Result<Vec<DirEntry>>;
+    /// Browse a snapshot without restoring it.
+    fn list_dir(&self, snapshot: &SnapshotRef, path: &str) -> Result<Vec<DirEntry>>;
 
-    fn restore(&self, snap: &SnapshotRef, selection: &[RepoPath], target: &Path,
-               opts: &RestoreOptions, progress: &dyn Progress) -> Result<RestoreStats>;
+    fn restore(&self, snapshot: &SnapshotRef, selection: &[String], target: &Path,
+               progress: &Arc<dyn Progress>) -> Result<RestoreStats>;
+
+    /// Stream one file. Android restores into files it can only write to
+    /// through a stream, not through a path.
+    fn read_file(&self, snapshot: &SnapshotRef, path: &str, out: &mut dyn Write) -> Result<()>;
 
     /// Forget snapshots and remove unreferenced data. Removal ends up as
     /// ObjectStore::tombstone, never as an immediate delete.
-    fn prune(&self, keep: &[SnapshotRef], opts: &PruneOptions) -> Result<PruneStats>;
+    fn prune(&self, keep: &[SnapshotRef], progress: &Arc<dyn Progress>) -> Result<PruneStats>;
 
-    /// Engine-level consistency check (rustic `check`, optionally reading data).
-    fn check(&self, read_data: bool, progress: &dyn Progress) -> Result<CheckReport>;
+    /// Engine-level consistency check, optionally reading all data.
+    fn check(&self, read_data: bool, progress: &Arc<dyn Progress>) -> Result<Vec<String>>;
+}
+
+/// Creates and opens engine repositories. A separate trait, so that the
+/// library layer can hold an engine as `Box<dyn BackupEngine>`.
+pub trait EngineFactory: Send + Sync {
+    /// `escape_hatch` is the password for stock tools (key-hierarchy.md §4).
+    /// Returns the secret the key hierarchy must store (for rustic: the random
+    /// 64-byte restic master key).
+    fn init(&self, store: Arc<dyn ObjectStore>, escape_hatch: &str)
+        -> Result<(Box<dyn BackupEngine>, EngineSecret)>;
+
+    /// No password, no scrypt on the normal path (spike finding 5).
+    fn open(&self, store: Arc<dyn ObjectStore>, secret: &EngineSecret)
+        -> Result<Box<dyn BackupEngine>>;
+}
+
+pub enum BackupSource {
+    /// Files and folders on a normal file system.
+    Paths(Vec<PathBuf>),
+    /// A tree the caller provides, e.g. Android's Storage Access Framework,
+    /// where files have no paths.
+    Tree(Arc<dyn SourceTree>),
 }
 
 /// Our own identifiers. 32 bytes each; for rustic they hold restic's SHA-256 ids.
-pub struct SnapshotRef { pub snapshot_id: EngineId, pub tree_id: EngineId }
-pub struct EngineId([u8; 32]);
+pub struct SnapshotRef { pub snapshot: EngineId, pub tree: EngineId }
+pub struct EngineId(pub [u8; 32]);
 ```
 
 Rules:
@@ -100,15 +113,13 @@ Rules:
 
 ## 3. Lower interface: `ObjectStore` (rule D1)
 
-Where finished repository files go. This is rustic's backend trait (spike finding 1) plus tombstones and signed references.
+Where finished repository files go. This is rustic's backend trait (spike finding 1) with tombstones instead of deletes.
 
 ```rust
-/// Opaque, named, immutable objects plus a small set of signed mutable refs.
-/// Never parses object content.
+/// Named, immutable, opaque files. Never parses object content.
 pub trait ObjectStore: Send + Sync {
-    /// Store an immutable object. Idempotent: putting the same name with the
-    /// same bytes again succeeds; different bytes under an existing name fail.
-    fn put(&self, name: &ObjectName, bytes: Bytes, hint: StorageHint) -> Result<()>;
+    /// Idempotent: putting the same name with the same bytes again succeeds.
+    fn put(&self, name: &ObjectName, bytes: Bytes) -> Result<()>;
 
     fn get(&self, name: &ObjectName) -> Result<Bytes>;
 
@@ -117,35 +128,23 @@ pub trait ObjectStore: Send + Sync {
     /// blobs of up to 8 MiB).
     fn get_range(&self, name: &ObjectName, offset: u64, len: u64) -> Result<Bytes>;
 
-    /// List objects of one namespace with their plaintext sizes.
-    fn list(&self, ns: Namespace) -> Result<Vec<(ObjectName, u64)>>;
+    /// All files of one kind with their sizes.
+    fn list(&self, kind: FileKind) -> Result<Vec<(ObjectName, u64)>>;
 
     /// Request removal. Takes effect on nodes only after the grace period
     /// and can be cancelled (protocol-shards.md §7).
     fn tombstone(&self, name: &ObjectName) -> Result<()>;
-
-    /// Signed mutable references (rule D4): get the newest valid version,
-    /// put a new version with a higher counter.
-    fn get_ref(&self, r: &RefName) -> Result<Option<SignedRef>>;
-    fn put_ref(&self, r: &SignedRef) -> Result<()>;
 }
 
-pub struct ObjectName { pub ns: Namespace, pub id: [u8; 32] }
-
-pub enum Namespace {
-    /// Files of the backup engine, by engine file type. For rustic:
-    /// Config, Key, Snapshot, Index, Pack (restic's FileType).
-    Engine(EngineFileType),
-    /// Graviton's own objects: commits, catalog segments, keyring, keysets.
-    Graviton(GravitonKind),
-}
-
-pub struct StorageHint { pub size: u64, pub hot: bool }
+/// Files of the backup engine. For rustic: Config, Key, Snapshot, Index, Pack.
+pub struct ObjectName { pub kind: FileKind, pub id: [u8; 32] }
 ```
+
+Signed references (D4) and Graviton's own objects are not part of this trait. The engine must not touch them, so they are methods of the library layer and of `DistributedObjectStore`.
 
 Rules:
 
-- The store chooses the storage class (replicated or erasure-coded) and stripe size **per object** from size and hint, and writes it into every shard header (rule D2). The engine never chooses.
+- The store chooses the storage class (replicated or erasure-coded) and stripe size **per object** from its size, and writes it into every shard header (rule D2). The engine never chooses.
 - `ObjectName` is our type. The adapter maps rustic's `(FileType, Id)` to it 1:1. On the wire, names become opaque object ids (protocol-shards.md §2), so nodes do not learn file types or restic ids.
 - Objects are immutable. rustic only ever writes a file once (spike: no locks, no in-place updates); `config` is written once at init.
 
@@ -159,10 +158,10 @@ Implements rustic_core's `ReadBackend` + `WriteBackend` on top of `Arc<dyn Objec
 | `list_with_size(FileType)` | `list(Engine(type))` |
 | `read_full(FileType, Id)` | `get(name)` |
 | `read_partial(FileType, Id, cacheable, offset, length)` | `get_range(name, offset, length)` |
-| `write_bytes(FileType, Id, cacheable, bytes)` | `put(name, bytes, hint)` |
+| `write_bytes(FileType, Id, cacheable, bytes)` | `put(name, bytes)` |
 | `remove(FileType, Id, cacheable)` | `tombstone(name)` |
 
-rustic's backend trait is synchronous and called from rustic's worker threads; the adapter calls the (internally async) store through a runtime handle. rustic's local cache (index and snapshot files, encrypted) is placed in a directory the agent chooses (spike section 2).
+rustic's backend trait is synchronous and called from rustic's worker threads. The core is synchronous as well: it uses blocking HTTP and a few threads for parallel transfers, so a client needs no async runtime. rustic's local cache (index and snapshot files, encrypted) is placed in a directory the agent chooses (spike section 2).
 
 ## 4. What each side does
 
@@ -202,4 +201,14 @@ Existing repositories are not converted in place. A new engine writes new librar
 
 - `rustic_core` is a dependency of `graviton-core` only, and only `src/engine/rustic/` may `use rustic_core`. A CI step fails on any other occurrence.
 - `rustic_core = "=0.14.0"` is pinned. Upgrades are deliberate, with the D7 escape-hatch test (stock `restic check` and `restic restore`) in CI.
-- The `BackupEngine` trait has a second, trivial implementation in tests (an in-memory fake) so that the library layer is tested without rustic. This keeps the trait honest: if the library layer needs a rustic-only detail, the fake breaks first.
+- The `BackupEngine` trait has a second, trivial implementation in tests (a simple fake) so that the library layer is tested without rustic. This keeps the trait honest: if the library layer needs a rustic-only detail, the fake breaks first.
+
+## 7. Findings from the implementation (M2)
+
+Crates: `graviton-proto` (formats, signatures, API bodies; shared by client and node), `graviton-core` (this document), `graviton-node`, `graviton-cli`. The node does not depend on `graviton-core`.
+
+Behaviour of rustic_core 0.14 that `engine::rustic` has to absorb:
+
+- **Panics.** Restore panics in worker threads when the backend or the local disk returns an error. The engine catches this and returns the original error. Every program that links the core must therefore keep `panic = "unwind"`.
+- **Interrupted backups.** rustic writes its index only after 50,000 blobs or 5 minutes. If a backup is interrupted before that, its finished packs are stored but not in any index, and the next run would upload everything again. The engine therefore calls `repair_index` before each backup, which reads only the headers of packs that no index mentions. At most the packs in progress are lost.
+- **Partial sources.** rustic makes an empty snapshot if a source path does not exist. The engine checks the paths first.

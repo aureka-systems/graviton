@@ -13,7 +13,7 @@ pub enum Error {
 
     /// Too few nodes took their shards. Nothing is lost, the operation can be
     /// repeated once more nodes are reachable.
-    #[error("only {stored} of {required} required shards could be stored; too few nodes reachable")]
+    #[error("too few nodes: only {stored} of {required} required copies or shards can be stored")]
     NotEnoughNodes { stored: usize, required: usize },
 
     /// Fewer than k good shards could be read.

@@ -110,7 +110,7 @@ impl WriteBackend for Adapter {
         _cacheable: bool,
         content: BytesList,
     ) -> RusticResult<()> {
-        let mut bytes = Vec::with_capacity(content.size() as usize);
+        let mut bytes = Vec::with_capacity(content.size());
         for part in content.slice() {
             bytes.extend_from_slice(part);
         }

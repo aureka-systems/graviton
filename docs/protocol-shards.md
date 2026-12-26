@@ -1,6 +1,6 @@
 # Shard Format and Node Protocol
 
-> Version 0.2, December 2026 (v0.2: write threshold as a per-library security level, decided 2026-12-04). M1 spec, part of [prototype-plan.md](prototype-plan.md). Implements rules D1–D5 and D9 from [architecture-risks.md](architecture-risks.md) and spike findings 1–4 from [spike-results.md](spike-results.md). Keys and signers: [key-hierarchy.md](key-hierarchy.md). Walkthrough: [data-path.md](data-path.md).
+> Version 0.3, December 2026 (v0.2: write threshold as a per-library security level, decided 2026-12-04; v0.3: details settled by the M2 implementation, listed in §12). M1 spec, part of [prototype-plan.md](prototype-plan.md). Implements rules D1–D5 and D9 from [architecture-risks.md](architecture-risks.md) and spike findings 1–4 from [spike-results.md](spike-results.md). Keys and signers: [key-hierarchy.md](key-hierarchy.md). Walkthrough: [data-path.md](data-path.md).
 
 **These are the irreversible parts.** Everything a node stores and everything a catalog entry refers to follows this document. Prototype repositories are throwaway, but the formats are meant to stay.
 
@@ -19,6 +19,8 @@
 - Hash: BLAKE3, 32 bytes, unless stated. Domain separation through BLAKE3 `derive_key` contexts of the form `"aureka graviton 2026-12 <purpose>"`.
 - Structured data (signed objects, catalog, refs, API bodies): **deterministic CBOR** (RFC 8949 section 4.2.1), with integer map keys. Decoders ignore unknown keys (D5).
 - Signatures: ed25519 over `"graviton/v1/<purpose>" ‖ 0x00 ‖ cbor_bytes`. The purpose string is listed for each signed structure below.
+- Signed structures travel as `Signed { 0: payload bytes, 1: signature }`. The payload is a byte string holding the CBOR exactly as it was signed. Receivers verify those bytes and store and forward them unchanged; they never re-encode. That way a structure with fields unknown to the receiver stays valid.
+- The integer map keys of every structure are defined in `crates/graviton-proto` (signed structures, API bodies) and `crates/graviton-core/src/catalog.rs` (catalog). Pinned encodings in the tests guard them. The sketches below show names only.
 - Ids in URLs and logs: lowercase hex. Human-facing node ids (pairing strings): `gn1-` + base32 (RFC 4648, lowercase, no padding) of the public key.
 
 ## 2. Identifiers
@@ -37,11 +39,12 @@
 Object ids must be deterministic (idempotent uploads, D8), opaque to nodes, and different per library.
 
 ```
-engine object:    id = BLAKE3_keyed(naming_key,  "engine" ‖ engine_name ‖ file_type ‖ engine_id)
-graviton object:  id = BLAKE3_keyed(naming_key,  "graviton" ‖ kind ‖ BLAKE3(ciphertext))
-catalog object:   id = BLAKE3_keyed(catalog_key, "catalog" ‖ writer_id ‖ BLAKE3(ciphertext))
+engine object:    id = BLAKE3_keyed(naming_key,  "engine" ‖ 0 ‖ engine_name ‖ 0 ‖ file_type ‖ 0 ‖ engine_id)
+graviton object:  id = BLAKE3_keyed(naming_key,  "graviton" ‖ 0 ‖ kind ‖ 0 ‖ BLAKE3(ciphertext))
+catalog object:   id = BLAKE3_keyed(catalog_key, "catalog" ‖ 0 ‖ hex(writer_id) ‖ 0 ‖ BLAKE3(ciphertext))
 ```
 
+- Every label is followed by one zero byte, so that no two label lists give the same input. Labels are ASCII and contain no zero byte; the last field is always 32 bytes.
 - `naming_key` is derived from the library secret, `catalog_key` from the repair/verify key K2 (key-hierarchy.md §4–5). The repair agent can therefore name the catalog segments it writes without holding the library secret.
 - `engine_name` is `"restic"` for rustic_core. `file_type` is restic's (`config`, `key`, `snapshot`, `index`, `pack`), `engine_id` the restic id (32 bytes).
 - The **original engine name** of an object is kept in the catalog, encrypted with the content key (§9), so that `list` can be answered without exposing it to nodes or the repair agent.
@@ -142,8 +145,8 @@ place(object_id, k, n, candidates: [(node_id, tier, healthy, free_bytes)], limit
 | `Graviton-Body-Hash` | BLAKE3 of the request body, hex (empty body: hash of empty string) |
 | `Graviton-Signature` | ed25519 signature, purpose `request`, over CBOR `[method, path_and_query, target_node_id, time, nonce, body_hash]` |
 
-  Including the target node id stops a request from being replayed against another node. For streamed uploads the node checks the body hash after receiving and before committing.
-- **Who may call:** a node accepts requests from (a) keys on its local **pairing allow-list** (Friends, set up with the pairing string) and (b) keys listed in the member list of a library it hosts (key-hierarchy.md §6), for that library only. Exception: `GET /v1/locators/…` and `PUT /v1/libraries/{lib}/members` are authorized by the signatures inside the body (needed for recovery on a new device, §7.3).
+  Including the target node id stops a request from being replayed against another node. Checks run in this order: time, signature, nonce, permission, then the request itself. An unauthenticated caller therefore learns nothing about what a node stores. For streamed uploads the node checks the body hash after receiving and before committing.
+- **Who may call:** a node accepts requests from (a) keys on its local **pairing allow-list** (Friends, set up with the pairing string) and (b) keys listed in the member list of a library it hosts (key-hierarchy.md §6), for that library only. Exceptions, authorized by signatures inside the body: `GET /v1/locators/…` and later versions of a member list (needed for recovery on a new device, §7.3). The **first** member list of a library must come from a key on the allow-list. Otherwise anyone who reaches the node could create a library and fill the disk.
 
 ### 7.2 Handshake and versioning (D5)
 
@@ -161,7 +164,7 @@ Response, signed by the node (purpose `hello`): `{ version: 1, capabilities: [..
 |---|---|---|
 | `POST /v1/hello` | handshake | any allowed caller |
 | `GET /v1/status` | quota, used bytes per library, version | any allowed caller |
-| `PUT /v1/libraries/{lib}/members` | register a library or update its member list (signed by admin, §7.6) | signature in body |
+| `PUT /v1/libraries/{lib}/members` | register a library or update its member list (signed by admin, §7.6) | register: allow-listed caller; update: signature in body |
 | `GET /v1/libraries/{lib}/members` | current member list | member |
 | `PUT /v1/shards/{lib}/{obj}/{idx}` | store a shard; header `Graviton-Bao-Root` | writer, repair |
 | `HEAD /v1/shards/{lib}/{obj}/{idx}` | exists? size and root | member |
@@ -206,7 +209,7 @@ Request (`POST /v1/challenges`):
 Response, signed by the node (purpose `challenge`):
 
 ```
-{ lib, obj, idx, root, groups, nonce, slice_hash: BLAKE3(slice), time } + slice (bao slice for the groups)
+{ lib, obj, idx, root, groups, nonce, slice_hash: BLAKE3(slice), time, node_id } + slice (bao slice for the groups)
 ```
 
 The verifier checks the slice against the **root from its own catalog** (not the node's claim), the signature, the nonce and the deadline. Because the groups are random and the node cannot know them in advance, a node that dropped part of a shard fails with high probability. The signed answer makes a failure (or a success) **provable to a third party**, which later feeds reputation; the protocol carries no credit semantics (architecture-risks 9.5). Prototype: 4 groups per shard per check, deadline 10 s.
@@ -223,7 +226,7 @@ Tombstone {
 
 - `Object` targets require a signer with role writer; `Shard` targets a signer with role writer or repair.
 - The node executes a tombstone at `max(not_before, received_at + grace)`. Grace is **node policy** (prototype: 7 days); a client cannot shorten it.
-- Until then the shard is still served and listed as pending. Any writer or the admin can **cancel**. The owner's agent lists pending tombstones regularly and warns about unexpected ones (ransomware on one device).
+- Until then the shard is still served and listed as pending. Any writer or the admin can **cancel**. A cancelled tombstone stays cancelled when the same signed bytes arrive again; removing the object after all takes a new tombstone. The owner's agent lists pending tombstones regularly and warns about unexpected ones (ransomware on one device).
 - Member list updates are signed by the library admin key (purpose `members`) and stored by `PUT /v1/libraries/{lib}/members` (key-hierarchy.md §6).
 
 ## 8. Signed references (rule D4)
@@ -244,7 +247,7 @@ SignedRef {
 
 - **Single writer per ref.** The writer's id is part of the name; the node accepts a new version only if `signer` is that writer, the writer is in the current member list with a suitable role, and `counter` is higher than the stored one (equal counter with identical bytes: 200).
 - **Prototype refs:** `head/<device id>` (role writer), `catalog/<writer id>` (writer or repair), `keyset` and `vault` (library admin key). The member list is a signed object with its own counter, handled the same way.
-- Refs are stored on **every** Friends node (later: Friends and Cloud only, never Peoples-only).
+- Refs are stored on **every** Friends node (later: Friends and Cloud only, never Peoples-only). Publishing counts as done at two nodes (one if there is only one) for level Standard and at all nodes for Strict. Nodes that missed a version get it with the next backup.
 
 ### 8.2 Rollback protection
 
@@ -290,6 +293,8 @@ Graviton's own objects (commits, catalog segments and manifests, library vault, 
 AAD = "graviton/v1/object" ‖ kind ‖ library id (or locator for account objects)
 ```
 
+Version and kind are little-endian, in the header and in the AAD. Kinds: 1 commit, 2 catalog segment, 3 catalog manifest, 4 vault.
+
 The key depends on the kind: content key (commits), K2 (catalog), vault key (library vault), keyring key (account keyring), none for the outer layer of keysets, which carry their own per-recipient wrapping (key-hierarchy.md §7).
 
 ### 10.2 Commit object (spike finding 3)
@@ -313,3 +318,16 @@ Commit {
 
 - **Stripe size for files on demand.** 1 MiB stripes at 4-of-8 mean 256 KiB pieces. Hydrating a small file reads at least one piece per involved data shard. Fine for backup; to be measured before files on demand (per-object parameter, reversible).
 - **Catalog growth.** Union of append-only segments is simple; compaction rules are only sketched. Reversible, but the entry types in 9.1 are format.
+- **Independent check of the format.** The pinned test values come from our own code. A second implementation, even a small script, should confirm them before the formats are frozen for real data.
+
+## 12. Implementation status and changes in v0.3
+
+Implemented in M2: everything above except the parts listed here.
+
+| Not yet implemented | Planned |
+|---|---|
+| Locators and account refs (§8.3), keyring and keyset objects | M3 |
+| Repair: placing missing shards, repair agent as catalog writer | M4 |
+| Catalog compaction (§9.2) | open |
+
+Settled during M2, all of them format or protocol: zero bytes between the labels of object ids (§2.1), `Signed` as wire form (§1), order of checks (§7.1), first member list only from an allow-listed caller (§7.1), `node_id` in challenge answers (§7.5), cancelled tombstones stay cancelled (§7.6), publish threshold for refs (§8.1), numbers of the object kinds (§10.1).

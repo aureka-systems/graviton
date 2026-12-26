@@ -155,3 +155,115 @@ pub fn push_known(ctx: &Context, lib: LibraryId, node: &OnlineNode) -> Result<()
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use std::{
+        collections::HashMap,
+        io,
+        sync::{Arc, Mutex},
+    };
+
+    use graviton_proto::{
+        ObjectId,
+        api::{Hello, HelloRequest},
+        from_cbor,
+        members::{Member, Role},
+        refs::head_name,
+    };
+
+    use super::*;
+    use crate::{
+        ClientConfig, NodeEntry, Tier,
+        client::Context,
+        net::{Request, Response, Transport},
+        secrets::FileSecretStore,
+    };
+
+    /// Nodes that answer with whatever ref they are told to.
+    #[derive(Default)]
+    struct Liars {
+        keys: Vec<KeyPair>,
+        serves: Mutex<HashMap<PublicKey, Signed>>,
+    }
+
+    impl Transport for Liars {
+        fn send(&self, node: &PublicKey, _: &str, r: &Request) -> io::Result<Response> {
+            if r.path == "/v1/hello" {
+                let request: HelloRequest = from_cbor(r.body).unwrap();
+                let hello = Hello {
+                    version: 1,
+                    capabilities: vec![],
+                    node_id: *node,
+                    nonce: request.nonce,
+                    time: 0,
+                    free_bytes: 1,
+                };
+                let key = self.keys.iter().find(|k| k.public() == *node).unwrap();
+                return Ok(Response { status: 200, body: Signed::new(&hello, key).to_bytes() });
+            }
+            Ok(match self.serves.lock().unwrap().get(node) {
+                Some(signed) => Response { status: 200, body: signed.to_bytes() },
+                None => Response { status: 404, body: vec![] },
+            })
+        }
+    }
+
+    #[test]
+    fn detects_rollback_forks_and_forgeries() {
+        let dir = tempfile::tempdir().unwrap();
+        let nodes = [KeyPair::generate(), KeyPair::generate()];
+        let ids = nodes.each_ref().map(KeyPair::public);
+        let liars = Arc::new(Liars { keys: nodes.to_vec(), serves: Mutex::default() });
+        let secrets = Arc::new(FileSecretStore::new(dir.path().join("keys")).unwrap());
+        let mut config =
+            ClientConfig::new(dir.path().join("state"), dir.path().join("cache"), secrets);
+        config.transport = liars.clone();
+        let ctx: Arc<Context> = crate::Client::open(config).unwrap().context();
+        for id in ids {
+            let (name, address) = (String::new(), String::new());
+            ctx.state.put_node(&NodeEntry { id, name, address, tier: Tier::Friends }).unwrap();
+        }
+
+        let (admin, writer, evil) = (KeyPair::generate(), KeyPair::generate(), KeyPair::generate());
+        let lib = LibraryId::from_genesis_admin(&admin.public());
+        let members = MemberList {
+            lib,
+            counter: 1,
+            admin: admin.public(),
+            admin_chain: vec![],
+            members: vec![Member { key: writer.public(), role: Role::Writer, added: 0 }],
+        };
+        let name = head_name(&writer.public());
+        let version = |counter, object: u8, key: &KeyPair| {
+            let target = Target { object: ObjectId([object; 32]), object_hash: [0; 32] };
+            let (name, signer) = (name.clone(), key.public());
+            let r = SignedRef { lib, name, counter, target, hints: vec![], time: 0, signer };
+            Signed::new(&r, key)
+        };
+        let serve = |a: Option<Signed>, b: Option<Signed>| {
+            let mut map = liars.serves.lock().unwrap();
+            map.clear();
+            map.extend(a.map(|s| (ids[0], s)));
+            map.extend(b.map(|s| (ids[1], s)));
+        };
+        let get = || fetch(&ctx, lib, &name, &members);
+
+        serve(None, None);
+        assert!(get().unwrap().is_none());
+        // The newest version wins, a forged higher one does not count.
+        serve(Some(version(4, 4, &writer)), Some(version(5, 5, &writer)));
+        assert_eq!(get().unwrap().unwrap().counter, 5);
+        serve(Some(version(9, 9, &evil)), Some(version(5, 5, &writer)));
+        assert_eq!(get().unwrap().unwrap().counter, 5);
+
+        serve(Some(version(4, 4, &writer)), Some(version(3, 3, &writer)));
+        assert!(matches!(get(), Err(Error::Rollback { found: 4, seen: 5, .. })));
+        serve(None, None);
+        assert!(matches!(get(), Err(Error::Rollback { found: 0, seen: 5, .. })));
+        serve(Some(version(5, 6, &writer)), None);
+        assert!(matches!(get(), Err(Error::Integrity(_))));
+        serve(Some(version(6, 6, &writer)), Some(version(6, 7, &writer)));
+        assert!(matches!(get(), Err(Error::Integrity(_))));
+    }
+}

@@ -41,6 +41,9 @@ tempfile = "3"
 thiserror = "2"
 zeroize = { version = "1.8", features = ["derive"] }
 
+# Never set `panic = "abort"`: graviton-core turns panics inside rustic_core into
+# errors, which needs unwinding.
+
 # Hashing, erasure coding and crypto are unusably slow without optimisation,
 # so dependencies are optimised in dev and test builds as well.
 [profile.dev.package."*"]

@@ -67,6 +67,13 @@ pub struct NodeStatus {
     pub problem: Option<String>,
 }
 
+/// Shard data exchanged with a node since the [`Client`] was opened.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Traffic {
+    pub sent_bytes: u64,
+    pub received_bytes: u64,
+}
+
 /// Everything the core needs from its environment.
 pub struct ClientConfig {
     /// Private to this client. Holds the state database.
@@ -105,6 +112,7 @@ pub(crate) struct Context {
     pub state: State,
     pub device: Arc<KeyPair>,
     health: Mutex<HashMap<PublicKey, Health>>,
+    traffic: Mutex<HashMap<PublicKey, Traffic>>,
     _lock: File,
 }
 
@@ -212,6 +220,13 @@ impl Context {
         result
     }
 
+    pub fn count_traffic(&self, node: &PublicKey, sent: u64, received: u64) {
+        let mut map = self.traffic.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let t = map.entry(*node).or_default();
+        t.sent_bytes += sent;
+        t.received_bytes += received;
+    }
+
     pub fn secret(&self, name: &str) -> Result<SecretBytes> {
         self.config.secrets.get(name)?.ok_or_else(|| Error::NotFound(format!("secret {name}")))
     }
@@ -254,9 +269,15 @@ impl Client {
                 state,
                 device: Arc::new(device),
                 health: Mutex::default(),
+                traffic: Mutex::default(),
                 _lock: lock,
             }),
         })
+    }
+
+    #[cfg(test)]
+    pub(crate) fn context(&self) -> Arc<Context> {
+        self.ctx.clone()
     }
 
     /// Public key of this device. Node owners put it on their allow-list.
@@ -290,6 +311,12 @@ impl Client {
     /// Contact all nodes now.
     pub fn check_nodes(&self) -> Result<Vec<NodeStatus>> {
         self.ctx.probe(true)
+    }
+
+    /// Shard data exchanged with each node since this client was opened. Grows
+    /// while operations run, so a frontend can show who delivers what.
+    pub fn traffic(&self) -> HashMap<PublicKey, Traffic> {
+        self.ctx.traffic.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone()
     }
 
     /// Create an empty library on the nodes of the address book.

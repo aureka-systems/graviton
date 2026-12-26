@@ -1,6 +1,6 @@
 # Key Hierarchy
 
-> Version 0.2, December 2026 (v0.2: Michael's answers of 2026-12-04: hybrid post-quantum wraps, 24-word recovery code, ARK on devices with the paper kit optional for private users). M1 spec, part of [prototype-plan.md](prototype-plan.md). Implements rules K1–K4 and the account keyring / organization recovery key from [architecture-risks.md](architecture-risks.md) section 9.6 (decision 7, confirmed 2026-12-02). Uses the formats in [protocol-shards.md](protocol-shards.md). Walkthrough: [data-path.md](data-path.md).
+> Version 0.3, December 2026 (v0.2: Michael's answers of 2026-12-04: hybrid post-quantum wraps, 24-word recovery code, ARK on devices with the paper kit optional for private users; v0.3: admin key removed from the library vault, §4). M1 spec, part of [prototype-plan.md](prototype-plan.md). Implements rules K1–K4 and the account keyring / organization recovery key from [architecture-risks.md](architecture-risks.md) section 9.6 (decision 7, confirmed 2026-12-02). Uses the formats in [protocol-shards.md](protocol-shards.md). Walkthrough: [data-path.md](data-path.md).
 
 ## TL;DR
 
@@ -41,7 +41,9 @@
      ▼              ▼                  ▼                      ▼
  naming key    content key     escape-hatch password   restic master key (64 B)
  (object ids)  (commits,       (stock restic key file) K2 repair/verify key
-               catalog names)                          admin signing key
+               catalog names)
+
+ The admin signing key is not in the vault (§4).
 ```
 
 ## 2. Primitives
@@ -90,9 +92,10 @@ Created at library creation, 32 bytes random.
 |---|---|---|
 | restic master key (64 B) | rustic at `init` (repository key file written with the escape-hatch password) | opening the repository with `Credentials::Masterkey`, no scrypt |
 | K2 repair/verify key (32 B) | Graviton | catalog encryption; `catalog_key = KDF("catalog naming", K2)` (§5) |
-| admin signing key (ed25519) | Graviton | signs the member list (§6) |
 
-The **library vault** is a Graviton object (replicated, kind `vault`) encrypted with `KDF("vault", LS)` and published through the library ref `vault` (signed by the admin key). Rotating K2 or the admin key writes a new vault.
+The **library vault** is a Graviton object (replicated, kind `vault`) encrypted with `KDF("vault", LS)` and published through the library ref `vault` (signed by the admin key). Rotating K2 writes a new vault.
+
+**The admin signing key is not in the vault** (changed in v0.3). Every enrolled device has LS and can read the vault, so a stolen device could have rewritten the member list and removed all others. The admin key is random, lives in the OS keystore of primary devices, and is backed up in the account keyring (§6, §8.1).
 
 Why the restic key stays random and not derived: rustic creates it at init, and keeping the restic repository a normal restic repository is the escape hatch. Recovery can still reach it two ways: from the vault, or with the escape-hatch password through the restic key file (scrypt, recovery only).
 
@@ -112,12 +115,14 @@ Signing keys decide what nodes accept. Encryption is never used for that.
 MemberList {
   lib, counter,
   admin: public key,                    // current admin
-  admin_chain: [ {old, new, sig_by_old} ], // rotations since genesis
-  members: [ { key, role: writer | repair | account, label, added } ]
+  admin_chain: [ {old, new, sig_by_old} ], // rotations since genesis; sig_by_old:
+                                        // purpose "admin-rotation" over [lib, old, new]
+  members: [ { key, role: writer | repair | account, added } ]
 }  signed by the current admin key, purpose "members"
 ```
 
 - **Library id** = `KDF("library id", genesis admin public key)`. A node receiving the first member list for a library checks that the genesis key (the first element of `admin_chain`, or `admin` if empty) hashes to the library id. No trust on first use; any later list must have a higher counter and a valid chain.
+- There is no device label in the list, because nodes can read it. Device names belong into encrypted objects.
 - Roles: `writer` (devices: shards, objects, own head and catalog refs, object tombstones), `repair` (§5), `account` (the account key: same rights as writer, used only during recovery until a new device key is enrolled).
 - The **admin key** is held by the owner's primary devices and in the account keyring, so recovery restores it.
 - Removing a device from the list stops its writes, ref updates and tombstones on all nodes as soon as they receive the new list.
@@ -211,6 +216,7 @@ This changes decision 7 ("mandatory recovery code") for private accounts: the co
 - Device signing and KEM keys, ARK (primary devices), LS per enrolled library, restic master key cache: Windows Credential Manager, protected by DPAPI for the user account.
 - The agent process owns all keys; the tray app holds none (architecture-desktop.md).
 - rustic's local cache contains only encrypted index and snapshot files; its location is chosen by the agent.
+- **State after M2:** the core asks a `SecretStore` for keys. The only implementation so far writes plain files (mode 0600 on Unix), which is not suitable for real data. The OS keystore comes with the agent (M5). The device signing key, LS and the admin key exist; ARK, keyring, keysets, KEM keys and the recovery code follow in M3.
 
 ## 11. Decisions of 2026-12-04 and remaining open points
 

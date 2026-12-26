@@ -1,7 +1,7 @@
 //! A library: one encrypted, distributed repository with its keys and history.
 
 use std::{
-    collections::{HashMap, HashSet},
+    collections::{BTreeMap, HashMap, HashSet},
     io::Write,
     path::Path,
     sync::{Arc, Mutex, MutexGuard, PoisonError},
@@ -31,7 +31,7 @@ use crate::{
     source::BackupSource,
     state::LibraryRow,
     store::{
-        FileKind, ObjectStore,
+        FileKind, ObjectName, ObjectStore,
         distributed::{DistributedStore, shard_file_len},
         local_dir::LocalDirStore,
     },
@@ -72,7 +72,15 @@ pub enum Protection {
     AtRisk,
 }
 
+/// What one node stores of a library.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NodeUsage {
+    pub node: PublicKey,
+    pub shards: u64,
+    pub stored_bytes: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LibraryStatus {
     pub protection: Protection,
     pub objects: u64,
@@ -85,6 +93,8 @@ pub struct LibraryStatus {
     /// How many of the nodes now online may fail, whichever they are, before
     /// data becomes unreadable.
     pub tolerated_failures: u32,
+    /// Per node, whether online or not, ordered by node id.
+    pub nodes: Vec<NodeUsage>,
 }
 
 /// Result of [`Library::check`].
@@ -457,7 +467,15 @@ impl Library {
         self.sync_locked()?;
         let info = self.engine.backup(source, options, &progress)?;
         progress.update(ProgressUpdate { phase: Phase::Publishing, done: 0, total: None });
-        self.commit(&info)?;
+        if let Err(e) = self.commit(&info) {
+            // Without a commit nobody vouches for the snapshot. Do not leave it
+            // around looking like something suspicious.
+            let name = ObjectName { kind: FileKind::Snapshot, id: info.id.snapshot.0 };
+            if let Err(e) = self.store.tombstone(&name) {
+                log::warn!("unfinished snapshot not withdrawn: {e}");
+            }
+            return Err(e);
+        }
         Ok(snapshot(info, Some(self.ctx.device.public())))
     }
 
@@ -613,11 +631,21 @@ impl Library {
             degraded_objects: 0,
             unreadable_objects: 0,
             tolerated_failures: 0,
+            nodes: Vec::new(),
         };
+        let mut nodes: BTreeMap<PublicKey, NodeUsage> = BTreeMap::new();
         let mut tolerated = u32::MAX;
         for meta in self.ctx.state.objects(self.lib())? {
             let mut by_index: HashMap<u16, HashSet<PublicKey>> = HashMap::new();
+            let len = shard_file_len(&meta)?;
             for p in self.ctx.state.placements(self.lib(), &meta.object)? {
+                let usage = nodes.entry(p.node).or_insert(NodeUsage {
+                    node: p.node,
+                    shards: 0,
+                    stored_bytes: 0,
+                });
+                usage.shards += 1;
+                usage.stored_bytes += len;
                 if online.contains(&p.node) {
                     by_index.entry(p.index).or_default().insert(p.node);
                 }
@@ -628,6 +656,7 @@ impl Library {
             status.unreadable_objects += u64::from(by_index.len() < usize::from(meta.k));
             tolerated = tolerated.min(tolerated_failures(&by_index, meta.k.into()));
         }
+        status.nodes = nodes.into_values().collect();
         if status.objects > 0 {
             status.tolerated_failures = tolerated;
             status.protection = if status.unreadable_objects > 0 {

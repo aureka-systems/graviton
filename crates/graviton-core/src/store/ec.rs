@@ -153,6 +153,9 @@ mod tests {
         for s in encode(&data, &layout, 8).unwrap() {
             h.update(&s);
         }
-        assert_eq!(h.finalize().to_hex().as_str(), "PIN");
+        assert_eq!(
+            h.finalize().to_hex().as_str(),
+            "e1d7b6b6141390414681056baf42cd1e37fb56e15c01eee2c1ca53dc70dd76ee"
+        );
     }
 }

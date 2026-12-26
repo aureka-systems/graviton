@@ -190,6 +190,9 @@ mod tests {
         h.update(&id.0).update(&*keys.content).update(&*keys.vault);
         h.update(keys.escape_hatch.as_bytes());
         h.update(&CatalogKeys::new(Key::new([5; 32])).object_id(&PublicKey([3; 32]), b"x").0);
-        assert_eq!(h.finalize().to_hex().as_str(), "PIN");
+        assert_eq!(
+            h.finalize().to_hex().as_str(),
+            "3f84ea5c665dc7ffe3f044c4047c07db7eb38532e775afc5d55270b8af70e9c7"
+        );
     }
 }

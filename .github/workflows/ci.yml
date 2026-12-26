@@ -1,0 +1,58 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v6
+      - name: Install Rust
+        run: rustup toolchain install stable --profile minimal --component clippy,rustfmt && rustup default stable
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: ${{ matrix.os }}-cargo-${{ hashFiles('Cargo.lock') }}
+          restore-keys: ${{ matrix.os }}-cargo-
+      - name: Install stock restic (escape hatch test)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update && sudo apt-get install -y restic
+          echo "RESTIC=$(command -v restic)" >> "$GITHUB_ENV"
+      - name: Only engine/rustic may use rustic_core
+        if: runner.os == 'Linux'
+        run: |
+          if grep -rnE '\brustic_core\b' crates --include='*.rs' --include=Cargo.toml \
+              | grep -vE '^crates/graviton-core/(src/engine/rustic/|Cargo\.toml:)' \
+              | grep -vE ':[0-9]+:\s*//'; then
+            echo "rustic_core is used outside crates/graviton-core/src/engine/rustic" >&2
+            exit 1
+          fi
+      - name: Formatting
+        if: runner.os == 'Linux'
+        run: cargo fmt --all --check
+      - name: Lints
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: Tests
+        run: cargo test --workspace --locked

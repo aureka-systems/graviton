@@ -70,10 +70,12 @@ impl ReadSourceOpen for Open {
 type Item = RusticResult<ReadSourceEntry<Open>>;
 
 fn node(name: &str, kind: NodeType, size: u64, modified_ms: Option<i64>) -> Node {
-    let mut meta = Metadata::default();
-    meta.mode = Some(if kind == NodeType::Dir { 0o40755 } else { 0o100_644 });
-    meta.mtime = modified_ms.and_then(|ms| Timestamp::from_millisecond(ms).ok());
-    meta.size = size;
+    let meta = Metadata {
+        mode: Some(if kind == NodeType::Dir { 0o40_755 } else { 0o100_644 }),
+        mtime: modified_ms.and_then(|ms| Timestamp::from_millisecond(ms).ok()),
+        size,
+        ..Default::default()
+    };
     Node::new_node(OsStr::new(name), kind, meta)
 }
 

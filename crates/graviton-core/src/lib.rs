@@ -16,6 +16,8 @@
 //! - **Nothing is assumed about the platform.** The caller supplies the
 //!   directories, the [`secrets::SecretStore`] and, where files are not plain
 //!   paths (Android), a [`source::SourceTree`].
+//! - **Build with `panic = "unwind"`** (the default). Panics inside rustic are
+//!   turned into errors.
 //! - **Progress and cancellation** go through [`progress::Progress`].
 
 pub mod client;
@@ -33,9 +35,9 @@ mod crypto;
 mod refs;
 mod state;
 
-pub use client::{Client, ClientConfig, NodeEntry, NodeStatus, Tier};
+pub use client::{Client, ClientConfig, NodeEntry, NodeStatus, Tier, Traffic};
 pub use error::{Error, Result};
-pub use library::{Library, LibraryInfo, LibraryStatus, Protection, Snapshot};
+pub use library::{Library, LibraryInfo, LibraryStatus, NodeUsage, Protection, Snapshot};
 pub use store::SecurityLevel;
 
 pub use graviton_proto::{LibraryId, PublicKey, ids::PairingString};
