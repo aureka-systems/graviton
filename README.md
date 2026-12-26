@@ -1,6 +1,6 @@
 # Graviton
 
-> Codename for **aureka.space**. Status: **concept phase**. No product code in this repo yet.
+> Codename for **aureka.space**. Status: **prototype**. Backup and restore work from the command line against local storage nodes. Do not use it for data that exists nowhere else: keys are still stored as plain files, and there is no repair yet.
 
 Graviton is a distributed, end-to-end encrypted backup system. Backups are encrypted on the user's own device, split into shards with erasure coding, and spread across three tiers of storage nodes. No node ever sees plaintext, and no single tier is required on its own.
 
@@ -58,13 +58,37 @@ Details and how they relate to the threat model: [docs/threat-model.md](docs/thr
 
 ## Approach: inside out
 
-1. **Threat and trust model** (one page) → [docs/threat-model.md](docs/threat-model.md) ← *we are here*
-2. **Friends-only prototype:** encrypt, erasure-code, distribute to 3–5 own nodes connected via Headscale (solves CGNAT for now), with a Windows tray app. No reputation, no credits, no defense against strangers. Plan: [docs/prototype-plan.md](docs/prototype-plan.md).
+1. **Threat and trust model** (one page) → [docs/threat-model.md](docs/threat-model.md)
+2. **Friends-only prototype:** encrypt, erasure-code, distribute to 3–5 own nodes connected via Headscale (solves CGNAT for now), with a Windows tray app. No reputation, no credits, no defense against strangers. Plan: [docs/prototype-plan.md](docs/prototype-plan.md). ← *we are here*
 3. **Test restore and repair:** shut down nodes, verify restore and redistribution. This shows whether the concept holds.
 4. **Evaluate reuse:** Tahoe-LAFS (splitting + distribution), Garage, restic/Kopia as a possible foundation. Done ahead of the prototype, see [docs/evaluation-core.md](docs/evaluation-core.md).
 5. **Only then Cloud, Peoples last.** Peoples is the hardest tier (audits, Sybil attacks, churn).
 
 In parallel: clarify liability with a lawyer before Peoples becomes concrete.
+
+## Try the prototype
+
+Needs a stable [Rust toolchain](https://rustup.rs) and a C compiler (Windows: Visual Studio Build Tools).
+
+```sh
+cargo build --release          # target/release/graviton and graviton-node
+cargo test --workspace
+```
+
+A backup with the default 4-of-8 coding needs four nodes. On one machine, each with its own directory and port:
+
+```sh
+graviton device                                     # prints the id of this device
+graviton-node --data node1 allow <device id>
+graviton-node --data node1 run --listen 127.0.0.1:7421
+graviton-node --data node1 pair 127.0.0.1:7421      # prints the pairing string
+graviton node add node1 <pairing string>
+# the same for node2 to node4, then:
+graviton library create documents
+graviton backup ~/Documents
+graviton snapshots
+graviton restore latest ./restored                  # works with any two nodes stopped
+```
 
 ## Licensing & business model
 
@@ -94,6 +118,11 @@ Copyright (C) 2026 Aureka (aurekasystems). Licensed under the GNU Affero General
 
 ```
 README.md                     This overview
+crates/graviton-proto         Formats and messages shared by client and node
+crates/graviton-core          Client library: engine, erasure coding, placement, catalog, keys
+crates/graviton-node          Storage node (Windows, Linux)
+crates/graviton-cli           Command line client
+spike/                        Throwaway code of milestone M0
 LICENSE                       GNU AGPL-3.0
 docs/threat-model.md          Threat and trust model (1 page)
 docs/architecture-desktop.md  Desktop client sketch (Tauri)

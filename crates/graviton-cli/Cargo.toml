@@ -1,0 +1,25 @@
+[package]
+name = "graviton-cli"
+description = "Graviton command line client"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "graviton"
+path = "src/main.rs"
+
+[dependencies]
+graviton-core.workspace = true
+
+anyhow.workspace = true
+clap.workspace = true
+dirs = "6"
+env_logger = "0.11"
+log.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
