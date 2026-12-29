@@ -31,40 +31,11 @@ Example (not fixed): erasure coding **6-of-12**, distributed as 3 shards with Fr
 - **No blockchain.** A signed credit ledger at the coordinator is sufficient.
 - **Proofs of storage:** Merkle challenges on random blocks with a time limit. Verification can be done by a third party, not only by the owner. Results feed into reputation (uptime × GB).
 - **No convergent encryption.** Random keys and random nonces (restic repository format: one random master key per repository, no cross-user deduplication). Metadata (file names, structure, sizes where possible) is encrypted as well.
-- **Desktop client:** Tauri (Rust core + web UI), structured like kDrive but not a fork. See [docs/architecture-desktop.md](docs/architecture-desktop.md).
+- **Desktop client:** Tauri (Rust core + web UI), structured like kDrive but not a fork.
 
 - **Key model:** one random master key per repository instead of per-file keys (per-file keys would still be wrapped by a master key). Separate repositories per device and for sensitive data limit the blast radius; sharing single files later via dedicated share repositories. See [docs/threat-model.md](docs/threat-model.md).
 
 Idea, not yet decided: **key recovery via Shamir Secret Sharing** among Friends.
-
-## Market
-
-Consumer-only is probably not viable (Wuala, Symform and Space Monkey were shut down, Cubbit pivoted to business customers). Graviton is strong
-
-- as part of the **Aureka Sovereign Suite**, e.g. as a backup target for Photon,
-- for **SMEs in the DACH region**, driven by NIS2 and digital sovereignty.
-
-Public page: [aureka.space](https://aureka.space) → `aureka.at/products/space`.
-
-## Open fundamental questions
-
-1. Where does the shard index live without becoming a single point of failure itself?
-2. Are credits settled across tiers?
-3. Are cloud nodes provided only by Aureka, or also by Infomaniak, Hetzner and other S3 providers?
-4. Who is liable when storing third-party encrypted data that might be illegal (AT/EU, as a sole proprietorship / e.U.)? → clarify with a lawyer early.
-5. How is the key recovered?
-
-Details and how they relate to the threat model: [docs/threat-model.md](docs/threat-model.md).
-
-## Approach: inside out
-
-1. **Threat and trust model** (one page) → [docs/threat-model.md](docs/threat-model.md) ← *we are here*
-2. **Friends-only prototype:** encrypt, erasure-code, distribute to 3–5 own nodes connected via Headscale (solves CGNAT for now), with a Windows tray app. No reputation, no credits, no defense against strangers. Plan: [docs/prototype-plan.md](docs/prototype-plan.md).
-3. **Test restore and repair:** shut down nodes, verify restore and redistribution. This shows whether the concept holds.
-4. **Evaluate reuse:** Tahoe-LAFS (splitting + distribution), Garage, restic/Kopia as a possible foundation. Done ahead of the prototype, see [docs/evaluation-core.md](docs/evaluation-core.md).
-5. **Only then Cloud, Peoples last.** Peoples is the hardest tier (audits, Sybil attacks, churn).
-
-In parallel: clarify liability with a lawyer before Peoples becomes concrete.
 
 ## Licensing & business model
 
@@ -96,8 +67,11 @@ Copyright (C) 2026 Aureka (aurekasystems). Licensed under the GNU Affero General
 README.md                     This overview
 LICENSE                       GNU AGPL-3.0
 docs/threat-model.md          Threat and trust model (1 page)
-docs/architecture-desktop.md  Desktop client sketch (Tauri)
-docs/evaluation-core.md       Evaluation of reusable cores (Tahoe-LAFS, Garage, restic, ...)
-docs/architecture-risks.md    Architecture risk review: irreversible decisions, sync, Android, recovery
-docs/prototype-plan.md        Friends prototype: scope, components, tray app, milestones
+docs/design-rules.md          Design rules D1–D9 and K1–K4 behind the specs
+docs/core-layers.md           Boundary around the backup core
+docs/data-path.md             Step-by-step walkthrough of backup and restore
+docs/protocol-shards.md       Shard format and node protocol
+docs/key-hierarchy.md         Keys, capabilities and recovery
+docs/spike-results.md         Results of the M0 spike with rustic_core
+spike/                        Throwaway code of the M0 spike
 ```

@@ -1,6 +1,6 @@
 # M0 spike: rustic_core as the backup core
 
-Throwaway code for milestone M0 of [docs/prototype-plan.md](../../docs/prototype-plan.md). Results and the go/no-go are in [docs/spike-results.md](../../docs/spike-results.md).
+Throwaway code for milestone M0 of the Friends prototype. Results and the go/no-go are in [docs/spike-results.md](../../docs/spike-results.md).
 
 Not part of any workspace and not the start of `graviton-core`. Linux only (memory numbers come from `/proc/self/status`).
 
