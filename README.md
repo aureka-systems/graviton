@@ -59,7 +59,7 @@ The coordinator is reached only through a **documented interface** that is part 
 
 Open points: a contributor license agreement (CLA) or DCO for outside contributions; "only" vs. "or-later" for the AGPL version.
 
-Copyright (C) 2026 Aureka (aurekasystems). Licensed under the GNU Affero General Public License v3.0, see [LICENSE](LICENSE).
+Copyright (C) 2026 Aureka (aureka-systems). Licensed under the GNU Affero General Public License v3.0, see [LICENSE](LICENSE).
 
 ## Repository layout
 
