@@ -1,6 +1,6 @@
 # M0 Spike Results: rustic_core as the backup core
 
-> December 2026. Milestone M0 of [prototype-plan.md](prototype-plan.md), items from [architecture-risks.md](architecture-risks.md) section 8. Code and script: [`spike/m0-rustic/`](../spike/m0-rustic/) (throwaway, reproducible with `run-spike.sh`).
+> December 2026. Milestone M0 of the Friends prototype. Code and script: [`spike/m0-rustic/`](../spike/m0-rustic/) (throwaway, reproducible with `run-spike.sh`).
 
 ## Verdict: GO for rustic_core
 
@@ -47,7 +47,7 @@ Stock `restic check --read-data` (0.20 and 0.16) on each mirror: no errors. Stoc
 
 ## 3. Own trees, blobs and commit objects
 
-Goal (architecture-risks 3.1 and 8): a sync engine must be able to write trees and blobs from its own state and record its own commit objects, without going through `backup`, and stock restic must not break on the result.
+Goal: a sync engine must be able to write trees and blobs from its own state and record its own commit objects, without going through `backup`, and stock restic must not break on the result.
 
 What we did:
 
@@ -92,7 +92,7 @@ A separate finding: **opening the repository with a password costs 128 MiB peak*
 
 ## 5. What was not tested
 
-- **Android build** (aarch64 with cargo-ndk). Left out on Michael's decision (2026-12-03). rustic_core depends on C code (zstd) and on crates with platform-specific code; this stays an **open risk to settle before Android client work starts** (architecture-risks 9.3). It does not affect the Windows prototype.
+- **Android build** (aarch64 with cargo-ndk). Left out on Michael's decision (2026-12-03). rustic_core depends on C code (zstd) and on crates with platform-specific code; this stays an **open risk to settle before Android client work starts**. It does not affect the Windows prototype.
 - Concurrency of two writers on one repository, lock-free prune running in parallel with backup (sync topic, after the prototype).
 - Real network latency and large data sets (M3).
 - Windows: the spike ran on Linux. The backend code is plain `std::fs`; a Windows build of the real core is part of M2.

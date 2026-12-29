@@ -1,6 +1,6 @@
 # Key Hierarchy
 
-> Version 0.2, December 2026 (v0.2: Michael's answers of 2026-12-04: hybrid post-quantum wraps, 24-word recovery code, ARK on devices with the paper kit optional for private users). M1 spec, part of [prototype-plan.md](prototype-plan.md). Implements rules K1–K4 and the account keyring / organization recovery key from [architecture-risks.md](architecture-risks.md) section 9.6 (decision 7, confirmed 2026-12-02). Uses the formats in [protocol-shards.md](protocol-shards.md). Walkthrough: [data-path.md](data-path.md).
+> Version 0.2, December 2026 (v0.2: Michael's answers of 2026-12-04: hybrid post-quantum wraps, 24-word recovery code, ARK on devices with the paper kit optional for private users). M1 spec for the Friends prototype. Implements rules K1–K4 from [design-rules.md](design-rules.md), the account keyring and the organization recovery key (decision 7, confirmed 2026-12-02). Uses the formats in [protocol-shards.md](protocol-shards.md). Walkthrough: [data-path.md](data-path.md).
 
 ## TL;DR
 
@@ -102,7 +102,7 @@ Why the restic key stays random and not derived: rustic creates it at init, and 
 - Holder cannot: decrypt any engine object or Graviton content object, learn file or object names (`engine_name_ct` is encrypted with the content key), sign commits or heads, tombstone **objects**.
 - Delegation: the owner gives the repair agent K2 (HPKE-wrapped to the agent's KEM key) and adds the agent's signing key to the member list with role `repair`. In the prototype the agent is a separate node container; later the Cloud tier (decision 2).
 - Revocation: remove the agent from the member list (nodes stop accepting its writes immediately), rotate K2 (new vault, catalog re-encrypted on next compaction).
-- Leaks to the agent: object sizes, counts and shard locations. Accepted for an "honest but curious" party (architecture-risks, K2).
+- Leaks to the agent: object sizes, counts and shard locations. Accepted for an "honest but curious" party ([design-rules.md](design-rules.md), K2).
 
 ## 6. K4: write capability and the member list
 
@@ -156,7 +156,7 @@ Keyring {
 }
 ```
 
-It holds the library secrets directly (the ARK "wraps the keys of all libraries", architecture-risks 9.6). Node hints are a convenience; they live here, not in the kit.
+It holds the library secrets directly (the ARK "wraps the keys of all libraries"). Node hints are a convenience; they live here, not in the kit.
 
 ### 8.2 Recovery kit
 
@@ -191,7 +191,7 @@ Michael's input: in a professional setting someone will write a code on paper; p
 
 Consequence to show honestly in the UI: a private user **without** paper kit and without Friends recovery loses the account when **all** devices holding the ARK are lost. The app therefore nudges (without forcing) towards a second device or the paper kit, and shows the recovery state on the status screen.
 
-**Friends recovery** (architecture-risks 9.6, not in the prototype): the ARK is split with Shamir t-of-m (e.g. 2-of-3) and each share is wrapped to one Friend's KEM key (X-Wing). A Friend releases the share only after confirming the request out of band (the user calls them). The share format gets its own Graviton object kind; adding it later needs no change to the formats in this document, because it only adds another copy of the ARK.
+**Friends recovery** (not in the prototype): the ARK is split with Shamir t-of-m (e.g. 2-of-3) and each share is wrapped to one Friend's KEM key (X-Wing). A Friend releases the share only after confirming the request out of band (the user calls them). The share format gets its own Graviton object kind; adding it later needs no change to the formats in this document, because it only adds another copy of the ARK.
 
 This changes decision 7 ("mandatory recovery code") for private accounts: the code becomes optional, the account keyring and organization recovery key stay as confirmed.
 
@@ -209,7 +209,7 @@ This changes decision 7 ("mandatory recovery code") for private accounts: the co
 ## 10. Local key storage (prototype, Windows)
 
 - Device signing and KEM keys, ARK (primary devices), LS per enrolled library, restic master key cache: Windows Credential Manager, protected by DPAPI for the user account.
-- The agent process owns all keys; the tray app holds none (architecture-desktop.md).
+- The agent process owns all keys; the tray app holds none.
 - rustic's local cache contains only encrypted index and snapshot files; its location is chosen by the agent.
 
 ## 11. Decisions of 2026-12-04 and remaining open points

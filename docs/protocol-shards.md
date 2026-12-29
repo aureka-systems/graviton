@@ -1,6 +1,6 @@
 # Shard Format and Node Protocol
 
-> Version 0.2, December 2026 (v0.2: write threshold as a per-library security level, decided 2026-12-04). M1 spec, part of [prototype-plan.md](prototype-plan.md). Implements rules D1–D5 and D9 from [architecture-risks.md](architecture-risks.md) and spike findings 1–4 from [spike-results.md](spike-results.md). Keys and signers: [key-hierarchy.md](key-hierarchy.md). Walkthrough: [data-path.md](data-path.md).
+> Version 0.2, December 2026 (v0.2: write threshold as a per-library security level, decided 2026-12-04). M1 spec for the Friends prototype. Implements rules D1–D5 and D9 from [design-rules.md](design-rules.md) and spike findings 1–4 from [spike-results.md](spike-results.md). Keys and signers: [key-hierarchy.md](key-hierarchy.md). Walkthrough: [data-path.md](data-path.md).
 
 **These are the irreversible parts.** Everything a node stores and everything a catalog entry refers to follows this document. Prototype repositories are throwaway, but the formats are meant to stay.
 
@@ -209,7 +209,7 @@ Response, signed by the node (purpose `challenge`):
 { lib, obj, idx, root, groups, nonce, slice_hash: BLAKE3(slice), time } + slice (bao slice for the groups)
 ```
 
-The verifier checks the slice against the **root from its own catalog** (not the node's claim), the signature, the nonce and the deadline. Because the groups are random and the node cannot know them in advance, a node that dropped part of a shard fails with high probability. The signed answer makes a failure (or a success) **provable to a third party**, which later feeds reputation; the protocol carries no credit semantics (architecture-risks 9.5). Prototype: 4 groups per shard per check, deadline 10 s.
+The verifier checks the slice against the **root from its own catalog** (not the node's claim), the signature, the nonce and the deadline. Because the groups are random and the node cannot know them in advance, a node that dropped part of a shard fails with high probability. The signed answer makes a failure (or a success) **provable to a third party**, which later feeds reputation; the protocol carries no credit semantics. Prototype: 4 groups per shard per check, deadline 10 s.
 
 ### 7.6 Tombstones (no delete on request)
 

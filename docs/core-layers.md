@@ -1,6 +1,6 @@
 # Core Layers and the rustic_core Boundary
 
-> Version 0.1, December 2026. M1 spec, part of [prototype-plan.md](prototype-plan.md). Builds on [spike-results.md](spike-results.md) and rules D1–D9 and K1–K4 in [architecture-risks.md](architecture-risks.md). Companion specs: [data-path.md](data-path.md) (step-by-step walkthrough), [protocol-shards.md](protocol-shards.md), [key-hierarchy.md](key-hierarchy.md).
+> Version 0.1, December 2026. M1 spec for the Friends prototype. Builds on [spike-results.md](spike-results.md) and rules D1–D9 and K1–K4 in [design-rules.md](design-rules.md). Companion specs: [data-path.md](data-path.md) (step-by-step walkthrough), [protocol-shards.md](protocol-shards.md), [key-hierarchy.md](key-hierarchy.md).
 
 ## TL;DR
 
@@ -194,7 +194,7 @@ Everything marked "no, format" is specified in M1 because it is hard to change o
 | rustic_core gets a low-level write API (sync, spike section 3) | `engine::rustic` gains methods; `BackupEngine` may get optional sync methods | lower layers |
 | Fork rustic_core | dependency line in `engine::rustic` | everything else |
 | Replace with Kopia or restic (Go) | new engine that runs the tool against a local REST/S3 shim over `ObjectStore` | shards, nodes, catalog, keys, protocol |
-| Own content format (sync fallback, architecture-risks 3.1) | new `BackupEngine` implementation | same |
+| Own content format (sync fallback) | new `BackupEngine` implementation | same |
 
 Existing repositories are not converted in place. A new engine writes new libraries, or a migration reads with the old engine and writes with the new one through the same `ObjectStore`.
 
