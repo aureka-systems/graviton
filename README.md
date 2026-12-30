@@ -46,7 +46,7 @@ Aureka sells **storage and operation** (the Cloud nodes, SLA, support), not the 
 | Client (desktop, CLI, core library) | `graviton` (this repo) | AGPL-3.0-only |
 | Node software (storage node, audits) | `graviton` (this repo) | AGPL-3.0-only |
 | Protocol (shard format, Merkle challenges, coordinator interface) | `graviton` (this repo) | AGPL-3.0-only |
-| Coordinator (credits, reputation, billing, matchmaking) | `graviton-coordinator` (separate, private for now) | proprietary for now |
+| Coordinator (credits, reputation, billing, matchmaking) | `coordinator` (separate, private for now) | proprietary for now |
 
 Why this split:
 
