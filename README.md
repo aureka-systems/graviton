@@ -1,6 +1,6 @@
 # Graviton
 
-> Codename for **aureka.space**. Status: **concept phase**. No product code in this repo yet.
+> Codename for **aureka.space**. Status: **prototype**. Backup and restore work from the command line against local storage nodes. Do not use it for data that exists nowhere else: keys are still stored as plain files, and there is no repair yet.
 
 Graviton is a distributed, end-to-end encrypted backup system. Backups are encrypted on the user's own device, split into shards with erasure coding, and spread across three tiers of storage nodes. No node ever sees plaintext, and no single tier is required on its own.
 
@@ -37,6 +37,30 @@ Example (not fixed): erasure coding **6-of-12**, distributed as 3 shards with Fr
 
 Idea, not yet decided: **key recovery via Shamir Secret Sharing** among Friends.
 
+## Try the prototype
+
+Needs a stable [Rust toolchain](https://rustup.rs) and a C compiler (Windows: Visual Studio Build Tools).
+
+```sh
+cargo build --release          # target/release/graviton and graviton-node
+cargo test --workspace
+```
+
+A backup with the default 4-of-8 coding needs four nodes. On one machine, each with its own directory and port:
+
+```sh
+graviton device                                     # prints the id of this device
+graviton-node --data node1 allow <device id>
+graviton-node --data node1 run --listen 127.0.0.1:7421
+graviton-node --data node1 pair 127.0.0.1:7421      # prints the pairing string
+graviton node add node1 <pairing string>
+# the same for node2 to node4, then:
+graviton library create documents
+graviton backup ~/Documents
+graviton snapshots
+graviton restore latest ./restored                  # works with any two nodes stopped
+```
+
 ## Licensing & business model
 
 Aureka sells **storage and operation** (the Cloud nodes, SLA, support), not the software.
@@ -65,6 +89,10 @@ Copyright (C) 2026 Aureka (aureka-systems). Licensed under the GNU Affero Genera
 
 ```
 README.md                     This overview
+crates/graviton-proto         Formats and messages shared by client and node
+crates/graviton-core          Client library: engine, erasure coding, placement, catalog, keys
+crates/graviton-node          Storage node (Windows, Linux)
+crates/graviton-cli           Command line client
 LICENSE                       GNU AGPL-3.0
 docs/threat-model.md          Threat and trust model (1 page)
 docs/design-rules.md          Design rules D1–D9 and K1–K4 behind the specs

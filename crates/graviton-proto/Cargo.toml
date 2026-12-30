@@ -1,0 +1,19 @@
+[package]
+name = "graviton-proto"
+description = "Graviton wire and storage formats, shared by clients and nodes"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+bao-tree.workspace = true
+blake3.workspace = true
+data-encoding.workspace = true
+ed25519-dalek.workspace = true
+getrandom.workspace = true
+hex.workspace = true
+minicbor.workspace = true
+thiserror.workspace = true
